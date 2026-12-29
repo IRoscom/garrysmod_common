@@ -12,6 +12,10 @@
 #elif defined SYSTEM_POSIX
 
 #include <dlfcn.h>
+#if defined SYSTEM_LINUX && defined ARCHITECTURE_X86_64
+#include <link.h>
+#include <cstring>
+#endif
 
 #endif
 
@@ -65,9 +69,20 @@ static FunctionType GetSymbol(const char *name)
 
 #elif defined SYSTEM_LINUX && defined ARCHITECTURE_X86_64
 
-  void *binary = dlopen("bin/linux64/lua_shared.so", RTLD_LAZY | RTLD_NOLOAD);
-  if (binary == nullptr)
-    binary = dlopen("bin/linux64/lua_shared_client.so", RTLD_LAZY | RTLD_NOLOAD);
+  void *binary = nullptr;
+  dl_iterate_phdr([](dl_phdr_info *info, size_t, void *result) -> int
+                  {
+    const char *path = info->dlpi_name;
+    if (!path || !*path) return 0;
+    const char *base = std::strrchr(path, '/');
+    base = base ? base + 1 : path;
+    if (std::strcmp(base, "lua_shared.so") &&
+        std::strcmp(base, "lua_shared_srv.so") &&
+        std::strcmp(base, "lua_shared_client.so"))
+      return 0;
+    auto &handle = *static_cast<void **>(result);
+    handle = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
+    return handle != nullptr; }, &binary);
 
 #endif
 
